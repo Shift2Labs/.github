@@ -17,6 +17,21 @@ on:
         type: string
         required: false
         default: ""
+      enforce_license_policy:
+        description: Enforce Shift 2 Labs OSS license policy against the generated SBOM
+        type: boolean
+        required: false
+        default: true
+      allowed_weak_copyleft:
+        description: Comma-separated SPDX ids/prefixes or package names approved by CTO
+        type: string
+        required: false
+        default: "LGPL-3.0-or-later,MPL-2.0,EPL-2.0,CC-BY-4.0"
+      strict_license_gate:
+        description: When true, weak-copyleft and missing-license production findings fail CI
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -230,6 +245,38 @@ jobs:
           out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
           print(f"Wrote {out} ({len(components)} dependency component(s); resolved={resolved})")
           PY
+
+      - name: Enforce OSS license policy
+        if: inputs.enforce_license_policy
+        env:
+          SBOM_PATH: sbom-out/${{ github.event.repository.name }}-sbom.cdx.json
+          ALLOWED_WEAK_COPYLEFT: ${{ inputs.allowed_weak_copyleft }}
+          STRICT_LICENSE_GATE: ${{ inputs.strict_license_gate }}
+        run: |
+          set -euo pipefail
+          script_dir="${GITHUB_WORKSPACE}/_s2l_policy/scripts"
+          mkdir -p "${script_dir}"
+          gate="${script_dir}/license_gate.py"
+
+          # Prefer a co-located checkout (this repo); otherwise fetch from main so
+          # callers of the reusable workflow get the published gate script.
+          if [ -f "${GITHUB_WORKSPACE}/scripts/license_gate.py" ]; then
+            cp "${GITHUB_WORKSPACE}/scripts/license_gate.py" "${gate}"
+          else
+            curl -fsSL \
+              "https://raw.githubusercontent.com/Shift2Labs/.github/main/scripts/license_gate.py" \
+              -o "${gate}"
+          fi
+          test -s "${gate}"
+
+          args=(
+            --sbom "${SBOM_PATH}"
+            --allowed-weak-copyleft "${ALLOWED_WEAK_COPYLEFT}"
+          )
+          if [ "${STRICT_LICENSE_GATE}" = "true" ]; then
+            args+=(--strict)
+          fi
+          python3 "${gate}" "${args[@]}"
 
       - name: Upload CI artifact (sbom-cyclonedx)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

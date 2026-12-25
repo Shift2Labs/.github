@@ -1,0 +1,42 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "demo-app",
+      "version": "1.0.0",
+      "licenses": [{ "license": { "name": "LicenseRef-Proprietary" } }]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "mpl-lib",
+      "version": "1.0.0",
+      "purl": "pkg:npm/mpl-lib@1.0.0",
+      "licenses": [{ "license": { "id": "MPL-2.0" } }]
+    },
+    {
+      "type": "library",
+      "name": "lgpl-lib",
+      "version": "3.0.0",
+      "purl": "pkg:npm/lgpl-lib@3.0.0",
+      "licenses": [{ "license": { "id": "LGPL-3.0-or-later" } }]
+    },
+    {
+      "type": "library",
+      "name": "cddl-lib",
+      "version": "1.0.0",
+      "purl": "pkg:npm/cddl-lib@1.0.0",
+      "licenses": [{ "license": { "id": "CDDL-1.0" } }]
+    },
+    {
+      "type": "library",
+      "name": "pause",
+      "version": "0.1.0",
+      "purl": "pkg:npm/pause@0.1.0"
+    }
+  ]
+}
