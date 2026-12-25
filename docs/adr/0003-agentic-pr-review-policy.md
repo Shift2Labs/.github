@@ -21,7 +21,7 @@ Every PR must pass the Engineering Baseline gates before merge:
 - Tests, strict linting, and typechecking
 - Gitleaks
 - Semgrep / CodeQL where the baseline requires them
-- CycloneDX 1.5 SBOM + OSS license policy gate (ADR 0002; until that ADR is published, follow the [Licensing](../ENGINEERING-BASELINE.md#licensing) and [SBOM](../ENGINEERING-BASELINE.md#sbom-contract-cyclonedx-15-json) sections of the baseline)
+- CycloneDX 1.5 SBOM + OSS license policy gate ([ADR 0002](0002-oss-license-compliance-policy.md); see [OSS License Compliance](../ENGINEERING-BASELINE.md#oss-license-compliance) and [SBOM](../ENGINEERING-BASELINE.md#sbom-contract-cyclonedx-15-json) in the baseline)
 
 Nothing merges red. CI failure is a hard merge block regardless of review tier.
 

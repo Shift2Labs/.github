@@ -8,8 +8,9 @@ This repository is the org-level [`.github` repository](https://docs.github.com/
 
 | Path | Purpose |
 |------|---------|
-| [`docs/ENGINEERING-BASELINE.md`](docs/ENGINEERING-BASELINE.md) | Engineering standard for all Shift 2 Labs repos (CI, SBOM, security, branches, agentic PR review, releases, licensing) |
-| [`docs/adr/`](docs/adr/) | Architecture Decision Records — [guide](docs/adr/README.md), [template](docs/adr/template.md), [ADR 0001](docs/adr/0001-engineering-baseline-and-governance.md), [ADR 0003](docs/adr/0003-agentic-pr-review-policy.md) |
+| [`docs/ENGINEERING-BASELINE.md`](docs/ENGINEERING-BASELINE.md) | Engineering standard for all Shift 2 Labs repos (CI, SBOM, OSS license compliance, security, branches, agentic PR review, releases) |
+| [`docs/adr/`](docs/adr/) | Architecture Decision Records — [guide](docs/adr/README.md), [template](docs/adr/template.md), [ADR 0001](docs/adr/0001-engineering-baseline-and-governance.md), [ADR 0002](docs/adr/0002-oss-license-compliance-policy.md), [ADR 0003](docs/adr/0003-agentic-pr-review-policy.md) |
+| [`scripts/license_gate.py`](scripts/license_gate.py) | CycloneDX 1.5 OSS license gate (used by reusable SBOM workflows) |
 | [`.github/copilot-instructions.md`](.github/copilot-instructions.md) | GitHub Copilot Code Review focus (correctness, security, license hygiene). App repos may mirror or reference this file. |
 | [`SECURITY.md`](SECURITY.md) | Vulnerability disclosure (Private Vulnerability Reporting) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Contributor & PR standards |
@@ -32,6 +33,9 @@ jobs:
       node_version: "20"
       # license_id: "MIT"           # optional
       # upload_release_asset: false # set true on v* tags to attach release asset
+      # enforce_license_policy: true
+      # allowed_weak_copyleft: "LGPL-3.0-or-later,MPL-2.0,EPL-2.0,CC-BY-4.0"
+      # strict_license_gate: false  # warn on weak/missing; set true to fail
     permissions:
       contents: read
       # contents: write  # required when upload_release_asset is true
@@ -47,6 +51,9 @@ jobs:
       app_name: Systom.IO
       license_id: LicenseRef-Proprietary
       # package_resolved_path: path/to/Package.resolved
+      # enforce_license_policy: true
+      # allowed_weak_copyleft: "LGPL-3.0-or-later,MPL-2.0,EPL-2.0,CC-BY-4.0"
+      # strict_license_gate: false
     permissions:
       contents: read
 ```

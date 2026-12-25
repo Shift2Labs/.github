@@ -4,7 +4,7 @@ Thanks for contributing. This guide applies across Shift 2 Labs repositories. Pr
 
 ## Before you start
 
-1. Read the [Engineering Baseline](docs/ENGINEERING-BASELINE.md) — CI gates, SBOM contract, security scanning, branch protection, licensing, and release rules.
+1. Read the [Engineering Baseline](docs/ENGINEERING-BASELINE.md) — CI gates, SBOM contract, OSS license compliance, security scanning, branch protection, and release rules.
 2. For architectural or policy changes, follow the [ADR guide](docs/adr/README.md).
 3. Report security issues per [SECURITY.md](SECURITY.md); do not open public issues for vulnerabilities.
 

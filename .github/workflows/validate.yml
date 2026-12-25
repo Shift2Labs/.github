@@ -35,6 +35,11 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 scripts/validate-workflows.py
 
+      - name: License gate unit tests
+        run: |
+          set -euo pipefail
+          python3 scripts/test_license_gate.py
+
   security:
     name: security
     runs-on: ubuntu-latest
