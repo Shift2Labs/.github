@@ -67,12 +67,14 @@ All product repos emit a Software Bill of Materials on CI and on releases.
 - Scan `package-lock.json` with [`@cyclonedx/cyclonedx-npm`](https://www.npmjs.com/package/@cyclonedx/cyclonedx-npm).
 - Preserve production vs. development dependency scope in the SBOM.
 - Use reusable workflow: `Shift2Labs/.github/.github/workflows/sbom-node.yml@main`.
+- After generation, the workflow runs the [OSS license gate](#oss-license-compliance) against `<repo>-sbom.cdx.json`.
 
 **Swift (`Systom.*`, `SystomSyntax`)**
 
 - Emit valid CycloneDX 1.5 JSON even when there are zero third-party packages today.
 - Capture the app/library as `metadata.component`, Swift/Xcode version metadata as properties, and any entries from `Package.resolved` as components.
 - Use reusable workflow: `Shift2Labs/.github/.github/workflows/sbom-swift.yml@main`.
+- After generation, the workflow runs the [OSS license gate](#oss-license-compliance) against `<repo>-sbom.cdx.json`.
 
 ---
 
@@ -146,12 +148,36 @@ Reusable workflow: `Shift2Labs/.github/.github/workflows/swift-app-package.yml@m
 
 ---
 
-## Licensing
+## OSS License Compliance
+
+Policy detail: [ADR 0002](adr/0002-oss-license-compliance-policy.md). Enforced by `scripts/license_gate.py` in the reusable SBOM workflows (`enforce_license_policy`, default `true`).
+
+### First-party code
 
 Every repo must contain an explicit `LICENSE` file that matches the intended license.
 
-- **Default for commercial products**: proprietary / all rights reserved unless the product is explicitly open-sourced.
+- **Commercial products**: Proprietary (`All Rights Reserved`) unless explicitly approved for open source.
 - Do not ship ambiguity (missing LICENSE, mismatched SPDX, or copy-pasted open-source licenses on closed products).
+
+### Third-party dependency tiers
+
+| Tier | Examples | CI (production components) |
+|------|----------|----------------------------|
+| **Permissive (auto-pass)** | `MIT`, `MIT-0`, `ISC`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`, `0BSD`, `Unlicense`, `CC0-1.0`, `Zlib`, `BlueOak-1.0.0`, `Python-2.0`, `WTFPL`, `Artistic-2.0` | Pass |
+| **Weak-copyleft / attribution** | `LGPL-*`, `MPL-2.0`, `EPL-2.0`, `CDDL-*`, `CC-BY-4.0` | Warn (Step Summary); fail if `strict_license_gate`; pass if listed in `allowed_weak_copyleft` |
+| **Hard-blocked** | `GPL-*`, `AGPL-*`, `SSPL-*`, `BSL-*`/`BUSL-*`, `Commons-Clause`, `CC-BY-NC*`, `EUPL-*`, `OSL-*`, `Sleepycat`, `UNLICENSED`, unknown/missing | **Fail** |
+
+SPDX `OR`: any permissive branch → permissive. SPDX `AND`: every branch checked (worst tier wins).
+
+`scope: excluded` / npm development components never hard-fail the production gate; strong-copyleft in those scopes is reported as a warning.
+
+### Workflow inputs
+
+| Input | Default | Purpose |
+|-------|---------|---------|
+| `enforce_license_policy` | `true` | Run the gate after SBOM generation |
+| `allowed_weak_copyleft` | `LGPL-3.0-or-later,MPL-2.0,EPL-2.0,CC-BY-4.0` | CTO-approved SPDX ids/prefixes or package names |
+| `strict_license_gate` | `false` | Promote weak-copyleft / missing-license production findings to failures |
 
 ---
 
@@ -159,4 +185,4 @@ Every repo must contain an explicit `LICENSE` file that matches the intended lic
 
 - Keep `README.md` accurate: purpose, how to build/test, how to release.
 - Record architectural decisions under `docs/adr/` using the [ADR guide](adr/README.md) and [template](adr/template.md).
-- Org-wide baseline decisions for Shift 2 Labs start at [ADR 0001](adr/0001-engineering-baseline-and-governance.md).
+- Org-wide baseline decisions for Shift 2 Labs start at [ADR 0001](adr/0001-engineering-baseline-and-governance.md); OSS license policy is [ADR 0002](adr/0002-oss-license-compliance-policy.md).

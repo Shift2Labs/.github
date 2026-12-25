@@ -1,0 +1,51 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "demo-app",
+      "version": "1.0.0",
+      "licenses": [{ "license": { "name": "LicenseRef-Proprietary" } }]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "gpl-lib",
+      "version": "2.0.0",
+      "purl": "pkg:npm/gpl-lib@2.0.0",
+      "licenses": [{ "license": { "id": "GPL-2.0-only" } }]
+    },
+    {
+      "type": "library",
+      "name": "agpl-lib",
+      "version": "3.0.0",
+      "purl": "pkg:npm/agpl-lib@3.0.0",
+      "licenses": [{ "license": { "id": "AGPL-3.0-only" } }]
+    },
+    {
+      "type": "library",
+      "name": "sspl-lib",
+      "version": "1.0.0",
+      "purl": "pkg:npm/sspl-lib@1.0.0",
+      "licenses": [{ "license": { "id": "SSPL-1.0" } }]
+    },
+    {
+      "type": "library",
+      "name": "busl-lib",
+      "version": "1.1.0",
+      "purl": "pkg:npm/busl-lib@1.1.0",
+      "licenses": [{ "license": { "id": "BUSL-1.1" } }]
+    },
+    {
+      "type": "library",
+      "name": "dev-gpl-tool",
+      "version": "1.0.0",
+      "purl": "pkg:npm/dev-gpl-tool@1.0.0",
+      "scope": "excluded",
+      "licenses": [{ "license": { "id": "GPL-3.0-only" } }]
+    }
+  ]
+}
