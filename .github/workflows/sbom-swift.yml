@@ -1,0 +1,237 @@
+name: SBOM (Swift)
+
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        description: Application or library name for metadata.component
+        type: string
+        required: true
+      license_id:
+        description: SPDX id or LicenseRef for the root component
+        type: string
+        required: false
+        default: LicenseRef-Proprietary
+      package_resolved_path:
+        description: Optional path to Package.resolved (auto-detected when empty)
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    name: sbom-swift
+    runs-on: macos-15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          echo "Available Xcodes:"
+          ls /Applications | grep -i Xcode || true
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          swift --version
+
+      - name: Generate CycloneDX 1.5 SBOM
+        env:
+          APP_NAME: ${{ inputs.app_name }}
+          LICENSE_ID: ${{ inputs.license_id }}
+          PACKAGE_RESOLVED_PATH: ${{ inputs.package_resolved_path }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p sbom-out
+          python3 <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import uuid
+          from datetime import datetime, timezone
+
+          def run(cmd: list[str]) -> str:
+              try:
+                  return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
+              except (subprocess.CalledProcessError, FileNotFoundError):
+                  return ""
+
+          def find_package_resolved(explicit: str) -> pathlib.Path | None:
+              if explicit:
+                  p = pathlib.Path(explicit)
+                  return p if p.is_file() else None
+              candidates = [
+                  pathlib.Path("Package.resolved"),
+                  pathlib.Path(".package.resolved"),
+              ]
+              for root, dirs, files in os.walk("."):
+                  # Skip heavy / irrelevant trees
+                  dirs[:] = [d for d in dirs if d not in {".git", "DerivedData", "build", ".build", "node_modules"}]
+                  if "Package.resolved" in files:
+                      candidates.append(pathlib.Path(root) / "Package.resolved")
+              for c in candidates:
+                  if c.is_file():
+                      return c
+              return None
+
+          def parse_package_resolved(path: pathlib.Path) -> list[dict]:
+              data = json.loads(path.read_text(encoding="utf-8"))
+              pins = []
+              # v2 / v3 format
+              for pin in data.get("pins", []):
+                  identity = pin.get("identity") or pin.get("package") or ""
+                  location = pin.get("location") or ""
+                  state = pin.get("state") or {}
+                  version = state.get("version") or state.get("revision") or "unknown"
+                  revision = state.get("revision") or ""
+                  pins.append(
+                      {
+                          "identity": identity,
+                          "location": location,
+                          "version": version,
+                          "revision": revision,
+                      }
+                  )
+              # Older object format
+              obj = data.get("object", {})
+              for pin in obj.get("pins", []):
+                  identity = pin.get("package") or ""
+                  location = (pin.get("repositoryURL") or "")
+                  state = pin.get("state") or {}
+                  version = state.get("version") or state.get("revision") or "unknown"
+                  revision = state.get("revision") or ""
+                  pins.append(
+                      {
+                          "identity": identity,
+                          "location": location,
+                          "version": version,
+                          "revision": revision,
+                      }
+                  )
+              # Deduplicate by identity+version
+              seen = set()
+              unique = []
+              for p in pins:
+                  key = (p["identity"], p["version"], p["revision"])
+                  if key in seen:
+                      continue
+                  seen.add(key)
+                  unique.append(p)
+              return unique
+
+          def github_purl(location: str, version: str, revision: str) -> str | None:
+              m = re.search(r"github\.com[/:]([^/]+)/([^/.]+)", location or "")
+              if not m:
+                  return None
+              owner, repo = m.group(1), m.group(2)
+              ver = version if version and version != "unknown" else revision
+              if not ver:
+                  return f"pkg:github/{owner}/{repo}"
+              return f"pkg:github/{owner}/{repo}@{ver}"
+
+          repo_name = os.environ["REPO_NAME"]
+          app_name = os.environ.get("APP_NAME") or repo_name
+          sha = os.environ["COMMIT_SHA"]
+          ref_name = os.environ["REF_NAME"]
+          ref_type = os.environ["REF_TYPE"]
+          license_id = os.environ.get("LICENSE_ID") or "LicenseRef-Proprietary"
+          gh_repo = os.environ.get("GITHUB_REPOSITORY") or f"Shift2Labs/{repo_name}"
+
+          version = ref_name if (ref_type == "tag" and ref_name.startswith("v")) else ref_name
+
+          swift_ver = run(["swift", "--version"]).splitlines()[0] if run(["swift", "--version"]) else "unknown"
+          xcode_ver = run(["xcodebuild", "-version"]).replace("\n", " / ") or "unknown"
+
+          resolved = find_package_resolved(os.environ.get("PACKAGE_RESOLVED_PATH", "").strip())
+          deps = parse_package_resolved(resolved) if resolved else []
+
+          components = []
+          dependencies_graph = []
+          root_bom_ref = f"pkg:github/{gh_repo}@{sha}"
+
+          for dep in deps:
+              bom_ref = github_purl(dep["location"], dep["version"], dep["revision"]) or f"pkg:swift/{dep['identity']}@{dep['version']}"
+              comp = {
+                  "type": "library",
+                  "bom-ref": bom_ref,
+                  "name": dep["identity"],
+                  "version": dep["version"],
+                  "purl": bom_ref,
+              }
+              if dep["revision"]:
+                  comp["properties"] = [{"name": "swift:revision", "value": dep["revision"]}]
+              if dep["location"]:
+                  comp.setdefault("externalReferences", []).append(
+                      {"type": "vcs", "url": dep["location"]}
+                  )
+              components.append(comp)
+              dependencies_graph.append(bom_ref)
+
+          if license_id.startswith("LicenseRef-") or " " in license_id:
+              licenses = [{"license": {"name": license_id}}]
+          else:
+              licenses = [{"license": {"id": license_id}}]
+
+          doc = {
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.5",
+              "serialNumber": f"urn:uuid:{uuid.uuid4()}",
+              "version": 1,
+              "metadata": {
+                  "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "tools": [
+                      {
+                          "vendor": "Shift2Labs",
+                          "name": "generate-swift-sbom",
+                          "version": "1.0.0",
+                      }
+                  ],
+                  "component": {
+                      "type": "application",
+                      "bom-ref": root_bom_ref,
+                      "name": app_name,
+                      "version": version,
+                      "purl": root_bom_ref,
+                      "licenses": licenses,
+                      "properties": [
+                          {"name": "git:commit", "value": sha},
+                          {"name": "git:ref", "value": ref_name},
+                          {"name": "repo:name", "value": repo_name},
+                          {"name": "swift:version", "value": swift_ver},
+                          {"name": "xcode:version", "value": xcode_ver},
+                      ],
+                  },
+              },
+              "components": components,
+              "dependencies": [
+                  {
+                      "ref": root_bom_ref,
+                      "dependsOn": dependencies_graph,
+                  }
+              ],
+          }
+
+          out = pathlib.Path("sbom-out") / f"{repo_name}-sbom.cdx.json"
+          out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+          print(f"Wrote {out} ({len(components)} dependency component(s); resolved={resolved})")
+          PY
+
+      - name: Upload CI artifact (sbom-cyclonedx)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom-out/${{ github.event.repository.name }}-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 14 }}

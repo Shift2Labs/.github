@@ -1,0 +1,143 @@
+name: Swift App CI
+
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        description: Application name for the SBOM root component
+        type: string
+        required: true
+      runs_on:
+        description: GitHub-hosted runner label for macOS jobs
+        type: string
+        required: false
+        default: macos-15
+      check_script:
+        description: Repo check script (typecheck + logic tests)
+        type: string
+        required: false
+        default: ./scripts/check.sh
+      license_id:
+        description: SPDX id or LicenseRef for the SBOM root component
+        type: string
+        required: false
+        default: LicenseRef-Proprietary
+      package_resolved_path:
+        description: Optional path to Package.resolved
+        type: string
+        required: false
+        default: ""
+      gitleaks_config:
+        description: Path to .gitleaks.toml (empty = gitleaks defaults)
+        type: string
+        required: false
+        default: .gitleaks.toml
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ${{ inputs.runs_on }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          echo "Available Xcodes:"
+          ls /Applications | grep -i Xcode || true
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          swift --version
+
+      - name: Typecheck and logic tests
+        run: |
+          set -euo pipefail
+          SCRIPT="${{ inputs.check_script }}"
+          if [ -x "${SCRIPT}" ] || [ -f "${SCRIPT}" ]; then
+            chmod +x "${SCRIPT}" || true
+            "${SCRIPT}"
+          else
+            echo "Check script ${SCRIPT} not found; running swift build as fallback"
+            if [ -f Package.swift ]; then
+              swift build
+              swift test --skip-build || swift test
+            else
+              echo "No Package.swift and no check script — fail closed"
+              exit 1
+            fi
+          fi
+
+  lint:
+    name: lint
+    runs-on: ${{ inputs.runs_on }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+
+      - name: Install SwiftLint
+        run: brew install swiftlint
+
+      - name: SwiftLint (strict)
+        run: swiftlint lint --strict --reporter github-actions-logging
+
+  security:
+    name: security
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks (pull request)
+        if: github.event_name == 'pull_request'
+        env:
+          GITLEAKS_CONFIG: ${{ inputs.gitleaks_config }}
+        run: |
+          set -euo pipefail
+          CONFIG_ARGS=()
+          if [ -n "${GITLEAKS_CONFIG}" ] && [ -f "${GITLEAKS_CONFIG}" ]; then
+            CONFIG_ARGS=(--config="/repo/${GITLEAKS_CONFIG}")
+          fi
+          docker run --rm -v "$PWD:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            detect --source=/repo "${CONFIG_ARGS[@]}" \
+            --redact --verbose --exit-code 1 \
+            --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.sha }}"
+
+      - name: Gitleaks (full history)
+        if: github.event_name != 'pull_request'
+        env:
+          GITLEAKS_CONFIG: ${{ inputs.gitleaks_config }}
+        run: |
+          set -euo pipefail
+          CONFIG_ARGS=()
+          if [ -n "${GITLEAKS_CONFIG}" ] && [ -f "${GITLEAKS_CONFIG}" ]; then
+            CONFIG_ARGS=(--config="/repo/${GITLEAKS_CONFIG}")
+          fi
+          docker run --rm -v "$PWD:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            detect --source=/repo "${CONFIG_ARGS[@]}" \
+            --redact --verbose --exit-code 1
+
+  sbom:
+    name: sbom
+    uses: ./.github/workflows/sbom-swift.yml
+    with:
+      app_name: ${{ inputs.app_name }}
+      license_id: ${{ inputs.license_id }}
+      package_resolved_path: ${{ inputs.package_resolved_path }}
+    permissions:
+      contents: read
