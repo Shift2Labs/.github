@@ -35,7 +35,10 @@ jobs:
         run: |
           set -euo pipefail
           echo "Available Xcodes:"
-          ls /Applications | grep -i Xcode || true
+          shopt -s nullglob
+          for app in /Applications/Xcode*.app /Applications/xcode*.app; do
+            printf '%s\n' "${app##*/}"
+          done
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           xcodebuild -version
           swift --version
