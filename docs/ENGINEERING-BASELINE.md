@@ -1,0 +1,162 @@
+# Shift 2 Labs Engineering Baseline
+
+This document is the engineering standard for every Shift 2 Labs repository:
+
+| Repo | Stack |
+|------|--------|
+| [`anzel`](https://github.com/Shift2Labs/anzel) | Node / npm (web/SaaS) |
+| [`Systom.IO`](https://github.com/Shift2Labs/Systom.IO) | Swift / macOS app |
+| [`Systom.Text`](https://github.com/Shift2Labs/Systom.Text) | Swift / macOS app |
+| [`Systom.Shot`](https://github.com/Shift2Labs/Systom.Shot) | Swift / macOS app |
+| [`SystomSyntax`](https://github.com/Shift2Labs/SystomSyntax) | Swift library |
+| [`shift2labs.github.io`](https://github.com/Shift2Labs/shift2labs.github.io) | Static site |
+
+Canonical reusable workflows live in [`Shift2Labs/.github`](https://github.com/Shift2Labs/.github). Callers should pin to `@main` (or a release tag once published).
+
+---
+
+## CI, Tests & Linting
+
+Every PR and every push to `main` must run:
+
+| Check | Expectation |
+|-------|-------------|
+| **Tests** | Repo test suite (or logic tests / check script) must pass |
+| **Lint** | Strict mode (e.g. SwiftLint `--strict`, ESLint/tsc-era lint with zero warnings-as-errors) |
+| **Typecheck** | Language typecheck must pass (`tsc --noEmit`, `swiftc` / `./scripts/check.sh`, etc.) |
+| **Gitleaks** | Secret scan must pass (no new secrets) |
+
+Required status checks are enforced via branch protection (see [Branch Governance](#branch-governance)). Prefer the reusable workflows in this repo over copy-pasted job YAML.
+
+---
+
+## SBOM Contract (CycloneDX 1.5 JSON)
+
+All product repos emit a Software Bill of Materials on CI and on releases.
+
+### Format
+
+- **Spec**: [CycloneDX](https://cyclonedx.org/) **1.5** JSON
+- **Required fields**:
+  - Component `purl` where applicable
+  - `licenses` on the root component (and on dependencies when known)
+  - `metadata.component` containing:
+    - repo / app name
+    - version or git tag (e.g. `v1.2.3` or commit-derived version)
+    - commit SHA
+
+### Filenames & delivery
+
+| Context | Name |
+|---------|------|
+| CI artifact | Artifact name `sbom-cyclonedx`, file `<repo>-sbom.cdx.json` |
+| GitHub Release asset | `<repo>-<tag>-sbom.cdx.json` (e.g. `Systom.IO-v1.0.0-sbom.cdx.json`) |
+
+### Retention
+
+| Context | Retention |
+|---------|-----------|
+| CI on `main` | 90 days |
+| CI on pull requests | 14 days |
+| GitHub Release (`v*` tags) | Permanent (release asset) |
+
+### Ecosystem rules
+
+**Node / npm (`anzel`)**
+
+- Scan `package-lock.json` with [`@cyclonedx/cyclonedx-npm`](https://www.npmjs.com/package/@cyclonedx/cyclonedx-npm).
+- Preserve production vs. development dependency scope in the SBOM.
+- Use reusable workflow: `Shift2Labs/.github/.github/workflows/sbom-node.yml@main`.
+
+**Swift (`Systom.*`, `SystomSyntax`)**
+
+- Emit valid CycloneDX 1.5 JSON even when there are zero third-party packages today.
+- Capture the app/library as `metadata.component`, Swift/Xcode version metadata as properties, and any entries from `Package.resolved` as components.
+- Use reusable workflow: `Shift2Labs/.github/.github/workflows/sbom-swift.yml@main`.
+
+---
+
+## Dependency Hygiene
+
+- **Dependabot**: configure `github-actions` plus every *active* package ecosystem for the repo. Do not leave dormant ecosystem configs (e.g. no `pip` block in a pure Swift app).
+- **Alerts & security updates**: Dependabot alerts and automated security updates enabled on every repo.
+- **Lockfiles committed**: `package-lock.json`, `Package.resolved`, and equivalents are committed and reviewed in PRs.
+
+---
+
+## Security Scanning
+
+| Control | Applies to |
+|---------|------------|
+| GitHub secret scanning + push protection | Every repo |
+| Gitleaks in CI | Every repo |
+| CodeQL | Web / SaaS apps (`anzel`, similar) |
+| Semgrep | Web / SaaS apps |
+| OWASP ZAP baseline | Deployed web apps with a reachable URL |
+
+Native apps still run Gitleaks and follow the SBOM + signing/provenance rules below.
+
+---
+
+## Branch Governance
+
+- Protect `main` (and `prod` where that branch exists).
+- Block branch deletion and force-push.
+- Require the status checks listed under CI before merge.
+- **No bypass actors** — admins and bots must also satisfy required checks.
+- Prefer merge queues or linear history where the team already uses them; do not weaken protection to land hotfixes without review.
+
+---
+
+## Releases, Provenance & Signing
+
+### Versioning & artifacts
+
+- Ship with semver **`v*`** git tags (e.g. `v1.2.3`).
+- Every GitHub Release includes:
+  - product artifacts (DMG, tarball, etc.)
+  - SBOM: `<repo>-<tag>-sbom.cdx.json`
+  - `SHA256SUMS.txt` covering all release artifacts **and** the SBOM
+- Public repos run [`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance) over primary artifacts and the SBOM.
+
+### Apple Developer ID signing (deferred)
+
+**Apple Developer ID macOS code signing and notarization are deferred pending Shift 2 Labs LLC filing.**
+
+Until the LLC exists and Apple signing secrets are provisioned:
+
+- Packaging workflows may produce **unsigned / ad-hoc** builds.
+- `require_signing` defaults to `false` (and/or `RELEASE_REQUIRE_SIGNING=0`).
+
+When the LLC and Apple secrets are live, flip the fail-closed switch:
+
+- Set workflow input `require_signing: true`, **or**
+- Set environment variable `RELEASE_REQUIRE_SIGNING=1`
+
+With that switch on, the package job **must fail** if any of these secrets are missing:
+
+- `APPLE_CERTIFICATE_BASE64`
+- `APPLE_CERTIFICATE_PASSWORD`
+- `APPLE_SIGNING_IDENTITY`
+- `APPLE_NOTARY_KEY_BASE64`
+- `APPLE_NOTARY_KEY_ID`
+- `APPLE_NOTARY_ISSUER_ID`
+
+Reusable workflow: `Shift2Labs/.github/.github/workflows/swift-app-package.yml@main`.
+
+---
+
+## Licensing
+
+Every repo must contain an explicit `LICENSE` file that matches the intended license.
+
+- **Default for commercial products**: proprietary / all rights reserved unless the product is explicitly open-sourced.
+- Do not ship ambiguity (missing LICENSE, mismatched SPDX, or copy-pasted open-source licenses on closed products).
+
+---
+
+## Documentation & ADRs
+
+- Keep `README.md` accurate: purpose, how to build/test, how to release.
+- Record architectural decisions under `docs/adr/` using the [ADR guide](adr/README.md) and [template](adr/template.md).
+- Org-wide baseline decisions for Shift 2 Labs start at [ADR 0001](adr/0001-engineering-baseline-and-governance.md).

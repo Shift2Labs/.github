@@ -1,0 +1,383 @@
+name: Swift App Package
+
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        description: Application name for SBOM and artifact naming
+        type: string
+        required: true
+      runs_on:
+        description: GitHub-hosted runner label for the package job
+        type: string
+        required: false
+        default: macos-15
+      check_script:
+        description: Repo check script before packaging
+        type: string
+        required: false
+        default: ./scripts/check.sh
+      package_script:
+        description: Repo script that builds and writes a DMG under dist/
+        type: string
+        required: false
+        default: ./scripts/package-dmg.sh
+      import_cert_script:
+        description: Optional script to import the Developer ID certificate
+        type: string
+        required: false
+        default: ./scripts/import-apple-cert.sh
+      license_id:
+        description: SPDX id or LicenseRef for the SBOM root component
+        type: string
+        required: false
+        default: LicenseRef-Proprietary
+      package_resolved_path:
+        description: Optional path to Package.resolved
+        type: string
+        required: false
+        default: ""
+      require_signing:
+        description: >
+          Fail closed when Apple signing/notarization secrets are missing.
+          Keep false until Shift 2 Labs LLC filing and Apple secrets are live.
+        type: boolean
+        required: false
+        default: false
+      dmg_artifact_name:
+        description: Name of the uploaded DMG CI artifact
+        type: string
+        required: false
+        default: app-dmg
+    secrets:
+      APPLE_CERTIFICATE_BASE64:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_SIGNING_IDENTITY:
+        required: false
+      APPLE_NOTARY_KEY_BASE64:
+        required: false
+      APPLE_NOTARY_KEY_ID:
+        required: false
+      APPLE_NOTARY_ISSUER_ID:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    name: dmg
+    runs-on: ${{ inputs.runs_on }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      is_public: ${{ steps.repo_meta.outputs.is_public }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+
+      - name: Repository visibility
+        id: repo_meta
+        run: |
+          set -euo pipefail
+          VIS="${{ github.event.repository.visibility }}"
+          if [ "${VIS}" = "public" ]; then
+            echo "is_public=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "is_public=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          echo "Available Xcodes:"
+          shopt -s nullglob
+          for app in /Applications/Xcode*.app /Applications/xcode*.app; do
+            printf '%s\n' "${app##*/}"
+          done
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          swift --version
+
+      - name: Check
+        run: |
+          set -euo pipefail
+          SCRIPT="${{ inputs.check_script }}"
+          chmod +x "${SCRIPT}" || true
+          "${SCRIPT}"
+
+      - name: Enforce signing secrets when required
+        env:
+          REQUIRE_SIGNING: ${{ inputs.require_signing && '1' || '0' }}
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [ "${REQUIRE_SIGNING}" != "1" ]; then
+            echo "require_signing=false — Apple Developer ID signing deferred (LLC pending)."
+            exit 0
+          fi
+          missing=0
+          for v in \
+            APPLE_CERTIFICATE_BASE64 \
+            APPLE_CERTIFICATE_PASSWORD \
+            APPLE_SIGNING_IDENTITY \
+            APPLE_NOTARY_KEY_BASE64 \
+            APPLE_NOTARY_KEY_ID \
+            APPLE_NOTARY_ISSUER_ID
+          do
+            if [ -z "${!v}" ]; then
+              echo "::error::Missing required signing secret: ${v}"
+              missing=1
+            fi
+          done
+          if [ "${missing}" -ne 0 ]; then
+            echo "::error::require_signing=true but Apple signing secrets are incomplete (fail closed)."
+            exit 1
+          fi
+
+      - name: Import Developer ID certificate
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          DEVELOPER_ID_APPLICATION: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APPLE_CERTIFICATE_BASE64}" ]; then
+            echo "No APPLE_CERTIFICATE_BASE64 — skipping certificate import (unsigned/ad-hoc OK while LLC pending)."
+            exit 0
+          fi
+          SCRIPT="${{ inputs.import_cert_script }}"
+          if [ -f "${SCRIPT}" ]; then
+            chmod +x "${SCRIPT}" || true
+            "${SCRIPT}"
+          else
+            echo "No import script at ${SCRIPT}; skipping automated keychain import."
+            echo "Caller must ensure DEVELOPER_ID_APPLICATION is available to the package script."
+          fi
+
+      - name: Package DMG
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          DEVELOPER_ID_APPLICATION: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          RELEASE_REQUIRE_SIGNING: ${{ inputs.require_signing && '1' || '0' }}
+          NOTARIZE: ${{ secrets.APPLE_CERTIFICATE_BASE64 != '' && secrets.APPLE_NOTARY_KEY_ID != '' && startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          SCRIPT="${{ inputs.package_script }}"
+          chmod +x "${SCRIPT}" || true
+          "${SCRIPT}"
+          ls -la dist/
+
+      - name: Generate CycloneDX 1.5 SBOM
+        env:
+          APP_NAME: ${{ inputs.app_name }}
+          LICENSE_ID: ${{ inputs.license_id }}
+          PACKAGE_RESOLVED_PATH: ${{ inputs.package_resolved_path }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist sbom-out
+          # Inline generator (same contract as sbom-swift.yml) to avoid an extra reusable-workflow hop mid-package.
+          python3 <<'PY'
+          import json, os, pathlib, re, subprocess, uuid
+          from datetime import datetime, timezone
+
+          def run(cmd):
+              try:
+                  return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
+              except (subprocess.CalledProcessError, FileNotFoundError):
+                  return ""
+
+          def find_package_resolved(explicit):
+              if explicit:
+                  p = pathlib.Path(explicit)
+                  return p if p.is_file() else None
+              for root, dirs, files in os.walk("."):
+                  dirs[:] = [d for d in dirs if d not in {".git", "DerivedData", "build", ".build", "node_modules", "dist"}]
+                  if "Package.resolved" in files:
+                      return pathlib.Path(root) / "Package.resolved"
+              return None
+
+          def parse_package_resolved(path):
+              data = json.loads(path.read_text(encoding="utf-8"))
+              pins = []
+              for pin in data.get("pins", []):
+                  state = pin.get("state") or {}
+                  pins.append({
+                      "identity": pin.get("identity") or pin.get("package") or "",
+                      "location": pin.get("location") or "",
+                      "version": state.get("version") or state.get("revision") or "unknown",
+                      "revision": state.get("revision") or "",
+                  })
+              for pin in (data.get("object") or {}).get("pins", []):
+                  state = pin.get("state") or {}
+                  pins.append({
+                      "identity": pin.get("package") or "",
+                      "location": pin.get("repositoryURL") or "",
+                      "version": state.get("version") or state.get("revision") or "unknown",
+                      "revision": state.get("revision") or "",
+                  })
+              seen, unique = set(), []
+              for p in pins:
+                  key = (p["identity"], p["version"], p["revision"])
+                  if key in seen:
+                      continue
+                  seen.add(key)
+                  unique.append(p)
+              return unique
+
+          def github_purl(location, version, revision):
+              m = re.search(r"github\.com[/:]([^/]+)/([^/.]+)", location or "")
+              if not m:
+                  return None
+              owner, repo = m.group(1), m.group(2)
+              ver = version if version and version != "unknown" else revision
+              return f"pkg:github/{owner}/{repo}@{ver}" if ver else f"pkg:github/{owner}/{repo}"
+
+          repo_name = os.environ["REPO_NAME"]
+          app_name = os.environ.get("APP_NAME") or repo_name
+          sha = os.environ["COMMIT_SHA"]
+          ref_name = os.environ["REF_NAME"]
+          ref_type = os.environ["REF_TYPE"]
+          license_id = os.environ.get("LICENSE_ID") or "LicenseRef-Proprietary"
+          gh_repo = os.environ.get("GITHUB_REPOSITORY") or f"Shift2Labs/{repo_name}"
+          version = ref_name if (ref_type == "tag" and ref_name.startswith("v")) else ref_name
+          swift_ver = (run(["swift", "--version"]) or "unknown").splitlines()[0]
+          xcode_ver = run(["xcodebuild", "-version"]).replace("\n", " / ") or "unknown"
+          resolved = find_package_resolved(os.environ.get("PACKAGE_RESOLVED_PATH", "").strip())
+          deps = parse_package_resolved(resolved) if resolved else []
+          components, depends_on = [], []
+          root_bom_ref = f"pkg:github/{gh_repo}@{sha}"
+          for dep in deps:
+              bom_ref = github_purl(dep["location"], dep["version"], dep["revision"]) or f"pkg:swift/{dep['identity']}@{dep['version']}"
+              comp = {"type": "library", "bom-ref": bom_ref, "name": dep["identity"], "version": dep["version"], "purl": bom_ref}
+              if dep["revision"]:
+                  comp["properties"] = [{"name": "swift:revision", "value": dep["revision"]}]
+              components.append(comp)
+              depends_on.append(bom_ref)
+          licenses = [{"license": {"name": license_id}}] if license_id.startswith("LicenseRef-") or " " in license_id else [{"license": {"id": license_id}}]
+          doc = {
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.5",
+              "serialNumber": f"urn:uuid:{uuid.uuid4()}",
+              "version": 1,
+              "metadata": {
+                  "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "tools": [{"vendor": "Shift2Labs", "name": "generate-swift-sbom", "version": "1.0.0"}],
+                  "component": {
+                      "type": "application",
+                      "bom-ref": root_bom_ref,
+                      "name": app_name,
+                      "version": version,
+                      "purl": root_bom_ref,
+                      "licenses": licenses,
+                      "properties": [
+                          {"name": "git:commit", "value": sha},
+                          {"name": "git:ref", "value": ref_name},
+                          {"name": "repo:name", "value": repo_name},
+                          {"name": "swift:version", "value": swift_ver},
+                          {"name": "xcode:version", "value": xcode_ver},
+                      ],
+                  },
+              },
+              "components": components,
+              "dependencies": [{"ref": root_bom_ref, "dependsOn": depends_on}],
+          }
+          ci_name = f"{repo_name}-sbom.cdx.json"
+          tag = ref_name if (ref_type == "tag" and ref_name.startswith("v")) else None
+          release_name = f"{repo_name}-{tag}-sbom.cdx.json" if tag else ci_name
+          pathlib.Path("sbom-out").mkdir(exist_ok=True)
+          (pathlib.Path("sbom-out") / ci_name).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+          (pathlib.Path("dist") / release_name).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+          print(f"Wrote sbom-out/{ci_name} and dist/{release_name}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              fh.write(f"SBOM_RELEASE_NAME={release_name}\n")
+              fh.write(f"SBOM_CI_NAME={ci_name}\n")
+          PY
+
+      - name: Upload SBOM CI artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom-out/${{ github.event.repository.name }}-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 14 }}
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd dist
+          # Cover DMG(s) + SBOM release asset(s)
+          rm -f SHA256SUMS.txt
+          {
+            find . -maxdepth 1 -type f \( -name '*.dmg' -o -name '*-sbom.cdx.json' \) | sed 's|^\./||' | sort | while read -r f; do
+              shasum -a 256 "${f}"
+            done
+          } > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ inputs.dmg_artifact_name }}
+          path: |
+            dist/*.dmg
+            dist/*-sbom.cdx.json
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Attest build provenance (public repos)
+        if: steps.repo_meta.outputs.is_public == 'true'
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            dist/*.dmg
+            dist/*-sbom.cdx.json
+
+  release:
+    name: release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [dmg]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download package artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ inputs.dmg_artifact_name }}
+          path: dist
+
+      - name: Attach artifacts to GitHub Release
+        uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2.6.1
+        with:
+          files: |
+            dist/*.dmg
+            dist/*-sbom.cdx.json
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

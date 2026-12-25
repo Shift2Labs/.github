@@ -1,2 +1,114 @@
-# .github
-Shift 2 Labs engineering baseline, ADRs, org health files, and reusable GitHub Actions workflows
+# Shift 2 Labs `.github`
+
+Canonical **engineering governance**, **documentation**, and **reusable GitHub Actions workflows** for the [Shift2Labs](https://github.com/Shift2Labs) organization.
+
+This repository is the org-level [`.github` repository](https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file): community health files here are inherited by other Shift2Labs repos that do not define their own.
+
+## Index
+
+| Path | Purpose |
+|------|---------|
+| [`docs/ENGINEERING-BASELINE.md`](docs/ENGINEERING-BASELINE.md) | Engineering standard for all Shift 2 Labs repos (CI, SBOM, security, branches, releases, licensing) |
+| [`docs/adr/`](docs/adr/) | Architecture Decision Records — [guide](docs/adr/README.md), [template](docs/adr/template.md), [ADR 0001](docs/adr/0001-engineering-baseline-and-governance.md) |
+| [`SECURITY.md`](SECURITY.md) | Vulnerability disclosure (Private Vulnerability Reporting) |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Contributor & PR standards |
+| [`.github/pull_request_template.md`](.github/pull_request_template.md) | Org-wide PR checklist |
+| [`.github/dependabot.yml`](.github/dependabot.yml) | Weekly `github-actions` updates for this repo |
+| [`.github/workflows/`](.github/workflows/) | Reusable workflows (below) |
+
+## Reusable workflows
+
+All third-party actions in this repo are **SHA-pinned**. Callers should use `@main` (or a release tag when published).
+
+### `sbom-node.yml` — CycloneDX 1.5 SBOM from `package-lock.json`
+
+```yaml
+jobs:
+  sbom:
+    uses: Shift2Labs/.github/.github/workflows/sbom-node.yml@main
+    with:
+      working_directory: .
+      node_version: "20"
+      # license_id: "MIT"           # optional
+      # upload_release_asset: false # set true on v* tags to attach release asset
+    permissions:
+      contents: read
+      # contents: write  # required when upload_release_asset is true
+```
+
+### `sbom-swift.yml` — CycloneDX 1.5 SBOM for Swift apps/libraries
+
+```yaml
+jobs:
+  sbom:
+    uses: Shift2Labs/.github/.github/workflows/sbom-swift.yml@main
+    with:
+      app_name: Systom.IO
+      license_id: LicenseRef-Proprietary
+      # package_resolved_path: path/to/Package.resolved
+    permissions:
+      contents: read
+```
+
+### `swift-app-ci.yml` — macOS Swift app CI (check, lint, Gitleaks, SBOM)
+
+```yaml
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    uses: Shift2Labs/.github/.github/workflows/swift-app-ci.yml@main
+    with:
+      app_name: Systom.IO
+      # runs_on: macos-15
+      # check_script: ./scripts/check.sh
+      # license_id: LicenseRef-Proprietary
+    permissions:
+      contents: read
+      pull-requests: read
+```
+
+### `swift-app-package.yml` — DMG package, SBOM, checksums, provenance, release
+
+```yaml
+name: Package
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  package:
+    uses: Shift2Labs/.github/.github/workflows/swift-app-package.yml@main
+    with:
+      app_name: Systom.IO
+      # require_signing: false  # set true after LLC + Apple secrets are live
+      # package_script: ./scripts/package-dmg.sh
+      # check_script: ./scripts/check.sh
+    secrets:
+      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+      APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+```
+
+> **Signing deferred:** Apple Developer ID signing/notarization waits on Shift 2 Labs LLC filing. Keep `require_signing: false` (default) until secrets exist; then set `require_signing: true` or `RELEASE_REQUIRE_SIGNING=1` for fail-closed releases. See the [Engineering Baseline](docs/ENGINEERING-BASELINE.md#releases-provenance--signing).
+
+### `validate.yml` — this repo’s self-check
+
+Runs on PRs and pushes to `main`: YAML/`actionlint` validation, SHA-pin enforcement for third-party `uses:`, and Gitleaks. Product repos do not call this workflow.
+
+## Covered repositories
+
+`anzel`, `Systom.IO`, `Systom.Text`, `Systom.Shot`, `SystomSyntax`, `shift2labs.github.io` — see [Engineering Baseline](docs/ENGINEERING-BASELINE.md).

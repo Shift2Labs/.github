@@ -1,0 +1,139 @@
+name: SBOM (Node / npm)
+
+on:
+  workflow_call:
+    inputs:
+      working_directory:
+        description: Directory containing package.json / package-lock.json
+        type: string
+        required: false
+        default: "."
+      node_version:
+        description: Node.js version
+        type: string
+        required: false
+        default: "20"
+      license_id:
+        description: Optional SPDX or LicenseRef id for metadata.component
+        type: string
+        required: false
+        default: ""
+      upload_release_asset:
+        description: When true on a v* tag, upload SBOM to the GitHub Release
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    name: sbom-node
+    runs-on: ubuntu-latest
+    # write is required when upload_release_asset attaches to a GitHub Release;
+    # callers that never upload may still grant contents:write to this reusable job.
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working_directory }}/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ${{ inputs.working_directory }}
+        run: npm ci --ignore-scripts
+
+      - name: Generate CycloneDX 1.5 SBOM
+        working-directory: ${{ inputs.working_directory }}
+        env:
+          LICENSE_ID: ${{ inputs.license_id }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          npm install --no-save --ignore-scripts @cyclonedx/cyclonedx-npm@7.0.1
+
+          OUT_DIR="${GITHUB_WORKSPACE}/sbom-out"
+          mkdir -p "${OUT_DIR}"
+          RAW="${OUT_DIR}/raw.cdx.json"
+
+          # Do not --omit: preserve production vs development scope in the SBOM.
+          # Unset NODE_ENV=production so cyclonedx-npm's default omit does not drop dev.
+          env -u NODE_ENV npx --no-install cyclonedx-npm \
+            --spec-version 1.5 \
+            --output-format JSON \
+            --output-file "${RAW}" \
+            --package-lock-only \
+            --validate
+
+          python3 - <<'PY'
+          import json, os, pathlib
+
+          raw_path = pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "sbom-out" / "raw.cdx.json"
+          repo = os.environ["REPO_NAME"]
+          sha = os.environ["COMMIT_SHA"]
+          ref_name = os.environ["REF_NAME"]
+          ref_type = os.environ["REF_TYPE"]
+          license_id = os.environ.get("LICENSE_ID", "").strip()
+
+          doc = json.loads(raw_path.read_text(encoding="utf-8"))
+          doc["bomFormat"] = "CycloneDX"
+          doc["specVersion"] = "1.5"
+
+          meta = doc.setdefault("metadata", {})
+          component = meta.setdefault("component", {})
+          component["type"] = component.get("type") or "application"
+          component["name"] = repo
+          if ref_type == "tag" and ref_name.startswith("v"):
+              component["version"] = ref_name
+          else:
+              component["version"] = component.get("version") or ref_name
+          component["purl"] = component.get("purl") or f"pkg:github/Shift2Labs/{repo}@{sha}"
+
+          props = {p.get("name"): p for p in component.get("properties", []) if isinstance(p, dict)}
+          props["git:commit"] = {"name": "git:commit", "value": sha}
+          props["git:ref"] = {"name": "git:ref", "value": ref_name}
+          component["properties"] = list(props.values())
+
+          if license_id:
+              if license_id.startswith("LicenseRef-") or " " in license_id:
+                  component["licenses"] = [{"license": {"name": license_id}}]
+              else:
+                  component["licenses"] = [{"license": {"id": license_id}}]
+
+          out_dir = pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "sbom-out"
+          ci_name = f"{repo}-sbom.cdx.json"
+          (out_dir / ci_name).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+          print(f"Wrote {out_dir / ci_name}")
+
+          if ref_type == "tag" and ref_name.startswith("v"):
+              release_name = f"{repo}-{ref_name}-sbom.cdx.json"
+              (out_dir / release_name).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+              print(f"Wrote {out_dir / release_name}")
+          PY
+
+      - name: Upload CI artifact (sbom-cyclonedx)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom-out/${{ github.event.repository.name }}-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 14 }}
+
+      - name: Upload SBOM to GitHub Release
+        if: inputs.upload_release_asset && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+        uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2.6.1
+        with:
+          files: sbom-out/${{ github.event.repository.name }}-${{ github.ref_name }}-sbom.cdx.json
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
