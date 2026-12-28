@@ -29,3 +29,10 @@ Skip an ADR for routine bug fixes, refactors with no durable policy change, or d
 | Accepted | In force |
 | Deprecated | Still true historically; do not start new work from it |
 | Superseded by NNNN | Replaced by a newer ADR |
+
+## Index
+
+| ADR | Title | Status |
+|-----|-------|--------|
+| [0001](0001-engineering-baseline-and-governance.md) | Engineering baseline and governance repository | Accepted |
+| [0003](0003-agentic-pr-review-policy.md) | Agentic PR review policy | Accepted |

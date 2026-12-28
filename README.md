@@ -8,8 +8,9 @@ This repository is the org-level [`.github` repository](https://docs.github.com/
 
 | Path | Purpose |
 |------|---------|
-| [`docs/ENGINEERING-BASELINE.md`](docs/ENGINEERING-BASELINE.md) | Engineering standard for all Shift 2 Labs repos (CI, SBOM, security, branches, releases, licensing) |
-| [`docs/adr/`](docs/adr/) | Architecture Decision Records — [guide](docs/adr/README.md), [template](docs/adr/template.md), [ADR 0001](docs/adr/0001-engineering-baseline-and-governance.md) |
+| [`docs/ENGINEERING-BASELINE.md`](docs/ENGINEERING-BASELINE.md) | Engineering standard for all Shift 2 Labs repos (CI, SBOM, security, branches, agentic PR review, releases, licensing) |
+| [`docs/adr/`](docs/adr/) | Architecture Decision Records — [guide](docs/adr/README.md), [template](docs/adr/template.md), [ADR 0001](docs/adr/0001-engineering-baseline-and-governance.md), [ADR 0003](docs/adr/0003-agentic-pr-review-policy.md) |
+| [`.github/copilot-instructions.md`](.github/copilot-instructions.md) | GitHub Copilot Code Review focus (correctness, security, license hygiene). App repos may mirror or reference this file. |
 | [`SECURITY.md`](SECURITY.md) | Vulnerability disclosure (Private Vulnerability Reporting) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Contributor & PR standards |
 | [`.github/pull_request_template.md`](.github/pull_request_template.md) | Org-wide PR checklist |

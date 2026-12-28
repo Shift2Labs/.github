@@ -108,6 +108,18 @@ Native apps still run Gitleaks and follow the SBOM + signing/provenance rules be
 
 ---
 
+## Agentic PR Review
+
+Shift 2 Labs uses a **3-layer** review model so builder agents do not self-approve merges, while human attention stays on high-risk changes:
+
+1. **Deterministic CI** (mandatory) — tests, lint, typecheck, Gitleaks, Semgrep/CodeQL, SBOM + license gates. Nothing merges red.
+2. **Independent AI review** — GitHub Copilot Code Review (`Lite` by default; `Balanced` on elevated tiers), guided by [`.github/copilot-instructions.md`](../.github/copilot-instructions.md).
+3. **Risk-tiered merge authority** — Tier 1 (low risk) may merge after CI + Copilot; Tier 2 needs independent `@S2L - CTO` / `@S2L - CISO` review then Kelly; Tier 3 (auth, billing, migrations, `prod`, `.github` governance, licensing) always requires Kelly’s explicit merge.
+
+Full policy, spend guardrails, and activation checklist: [ADR 0003](adr/0003-agentic-pr-review-policy.md).
+
+---
+
 ## Releases, Provenance & Signing
 
 ### Versioning & artifacts
@@ -160,3 +172,4 @@ Every repo must contain an explicit `LICENSE` file that matches the intended lic
 - Keep `README.md` accurate: purpose, how to build/test, how to release.
 - Record architectural decisions under `docs/adr/` using the [ADR guide](adr/README.md) and [template](adr/template.md).
 - Org-wide baseline decisions for Shift 2 Labs start at [ADR 0001](adr/0001-engineering-baseline-and-governance.md).
+- Agentic PR review and Copilot Code Review policy: [ADR 0003](adr/0003-agentic-pr-review-policy.md).
