@@ -92,11 +92,89 @@ All product repos emit a Software Bill of Materials on CI and on releases.
 |---------|------------|
 | GitHub secret scanning + push protection | Every repo |
 | Gitleaks in CI | Every repo |
-| CodeQL | Web / SaaS apps (`anzel`, similar) |
+| CodeQL (code scanning) | Every repo — see [Code Scanning](#code-scanning-codeql) |
 | Semgrep | Web / SaaS apps |
 | OWASP ZAP baseline | Deployed web apps with a reachable URL |
 
 Native apps still run Gitleaks and follow the SBOM + signing/provenance rules below.
+
+---
+
+## Code Scanning (CodeQL)
+
+Every Shift 2 Labs repository must upload [CodeQL](https://codeql.github.com/) results to GitHub code scanning.
+
+| Repo visibility | Expectation |
+|-----------------|-------------|
+| **Public** | Enable now via the reusable workflow |
+| **Private** (e.g. `anzel`) | Requires **GitHub Code Security** on the org — **pending Kelly’s cost approval** before private CodeQL can run |
+
+### Reusable workflow
+
+Use `Shift2Labs/.github/.github/workflows/codeql.yml@main`:
+
+| Input | Notes |
+|-------|--------|
+| `languages` | e.g. `javascript-typescript`, `swift`, `actions` (prefer one language per matrix job) |
+| `build-mode` | `none` (default; JS/TS/actions), `autobuild`, or `manual` |
+| `runs_on` | Default `ubuntu-latest`; use `macos-latest` for Swift |
+| `build_command` | Required when `build-mode: manual` |
+
+Callers should trigger on **push to `main`**, **pull requests**, and a **weekly schedule**. Example:
+
+```yaml
+name: CodeQL
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 7 * * 1"  # weekly
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+
+jobs:
+  analyze:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: javascript-typescript
+            build-mode: none
+            runs_on: ubuntu-latest
+          # Swift:
+          # - language: swift
+          #   build-mode: autobuild
+          #   runs_on: macos-latest
+    uses: Shift2Labs/.github/.github/workflows/codeql.yml@main
+    with:
+      languages: ${{ matrix.language }}
+      build-mode: ${{ matrix.build-mode }}
+      runs_on: ${{ matrix.runs_on }}
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+```
+
+CodeQL / code-scanning alerts follow the [Vulnerability Remediation](#vulnerability-remediation) SLA ([ADR 0004](adr/0004-vulnerability-remediation-sla.md)): fix when a fix exists unless a stated functional-impact risk justifies delay.
+
+---
+
+## Vulnerability Remediation
+
+Policy detail: [ADR 0004](adr/0004-vulnerability-remediation-sla.md).
+
+- Fix every Dependabot, CodeQL, or other security alert (any severity) as soon as a fix exists and there is no concern it breaks functionality.
+- Delay only for real functional risk, and **state that risk** on the alert or fix PR.
+- **`@S2L - CISO`** triages alerts org-wide, ensures every alert has a fix PR, and flags delays with reasons.
+- Product bots (`@S2L - Anzel - Dev`, `@S2L - Systom - Dev`) merge green security fix PRs immediately.
+- Security fix PRs follow [ADR 0003](adr/0003-agentic-pr-review-policy.md) tiers, except green **dependency-only** security fixes are **Tier 1** in product repos; changes to `Shift2Labs/.github` stay **Tier 3**.
+- Dependabot alerts and automated security updates remain enabled on all Shift2Labs repos (see [Dependency Hygiene](#dependency-hygiene)).
 
 ---
 
@@ -211,4 +289,5 @@ Applies to every product that stores user data on our servers (today: `anzel`). 
 - Record architectural decisions under `docs/adr/` using the [ADR guide](adr/README.md) and [template](adr/template.md).
 - Org-wide baseline decisions for Shift 2 Labs start at [ADR 0001](adr/0001-engineering-baseline-and-governance.md); OSS license policy is [ADR 0002](adr/0002-oss-license-compliance-policy.md).
 - Agentic PR review and Copilot Code Review policy: [ADR 0003](adr/0003-agentic-pr-review-policy.md).
+- Vulnerability remediation SLA (Dependabot + CodeQL): [ADR 0004](adr/0004-vulnerability-remediation-sla.md).
 - User data deletion, export, and retention: [ADR 0005](adr/0005-data-deletion-export-retention.md).

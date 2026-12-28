@@ -8,8 +8,8 @@ This repository is the org-level [`.github` repository](https://docs.github.com/
 
 | Path | Purpose |
 |------|---------|
-| [`docs/ENGINEERING-BASELINE.md`](docs/ENGINEERING-BASELINE.md) | Engineering standard for all Shift 2 Labs repos (CI, SBOM, OSS license compliance, security, branches, agentic PR review, data lifecycle, releases) |
-| [`docs/adr/`](docs/adr/) | Architecture Decision Records — [guide](docs/adr/README.md), [template](docs/adr/template.md), [ADR 0001](docs/adr/0001-engineering-baseline-and-governance.md), [ADR 0002](docs/adr/0002-oss-license-compliance-policy.md), [ADR 0003](docs/adr/0003-agentic-pr-review-policy.md), [ADR 0005](docs/adr/0005-data-deletion-export-retention.md) |
+| [`docs/ENGINEERING-BASELINE.md`](docs/ENGINEERING-BASELINE.md) | Engineering standard for all Shift 2 Labs repos (CI, SBOM, OSS license compliance, security, CodeQL, vulnerability remediation, branches, agentic PR review, data lifecycle, releases) |
+| [`docs/adr/`](docs/adr/) | Architecture Decision Records — [guide](docs/adr/README.md), [template](docs/adr/template.md), [ADR 0001](docs/adr/0001-engineering-baseline-and-governance.md), [ADR 0002](docs/adr/0002-oss-license-compliance-policy.md), [ADR 0003](docs/adr/0003-agentic-pr-review-policy.md), [ADR 0004](docs/adr/0004-vulnerability-remediation-sla.md), [ADR 0005](docs/adr/0005-data-deletion-export-retention.md) |
 | [`scripts/license_gate.py`](scripts/license_gate.py) | CycloneDX 1.5 OSS license gate (used by reusable SBOM workflows) |
 | [`.github/copilot-instructions.md`](.github/copilot-instructions.md) | GitHub Copilot Code Review focus (correctness, security, license hygiene). App repos may mirror or reference this file. |
 | [`SECURITY.md`](SECURITY.md) | Vulnerability disclosure (Private Vulnerability Reporting) |
@@ -112,6 +112,31 @@ jobs:
 ```
 
 > **Signing deferred:** Apple Developer ID signing/notarization waits on Shift 2 Labs LLC filing. Keep `require_signing: false` (default) until secrets exist; then set `require_signing: true` or `RELEASE_REQUIRE_SIGNING=1` for fail-closed releases. See the [Engineering Baseline](docs/ENGINEERING-BASELINE.md#releases-provenance--signing).
+
+### `codeql.yml` — reusable CodeQL code scanning
+
+Callers should run on push to `main`, pull requests, and a weekly schedule. Prefer a language matrix; use `macos-latest` + `autobuild`/`manual` for Swift. See the [Code Scanning](docs/ENGINEERING-BASELINE.md#code-scanning-codeql) baseline and [ADR 0004](docs/adr/0004-vulnerability-remediation-sla.md).
+
+```yaml
+jobs:
+  analyze:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: javascript-typescript
+            build-mode: none
+            runs_on: ubuntu-latest
+    uses: Shift2Labs/.github/.github/workflows/codeql.yml@main
+    with:
+      languages: ${{ matrix.language }}
+      build-mode: ${{ matrix.build-mode }}
+      runs_on: ${{ matrix.runs_on }}
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+```
 
 ### `validate.yml` — this repo’s self-check
 
