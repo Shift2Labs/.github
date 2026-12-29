@@ -167,9 +167,22 @@ Every repo must contain an explicit `LICENSE` file that matches the intended lic
 
 ---
 
+## Data Lifecycle
+
+Applies to every product that stores user data on our servers (today: `anzel`). Systom apps with on-device-only data and no telemetry are exempt until a server-side feature lands. Full policy: [ADR 0005](adr/0005-data-deletion-export-retention.md).
+
+- **In-app account deletion** on every platform where accounts are created; soft delete → 30-day grace → sweep hard-purge; Sign in with Apple tokens revoked on delete.
+- **Self-service JSON export** of the requester’s own personal data; single-use download link ≤ 24h.
+- **Data inventory + CI classification** for every user-related store (purge / de-identify / retain-with-reason); erasure integration test is the CISO verification gate.
+- **Retention ceilings:** logs ~30 days; off-site DB backups 30 days (encrypted, write-only backup credentials; subprocessors + Privacy Policy updated in the enabling PR). Restores replay the deletion audit log before going live.
+- Deletion/export PRs are **ADR 0003 Tier 3** (`@S2L - CISO` verifies; Kelly merges).
+
+---
+
 ## Documentation & ADRs
 
 - Keep `README.md` accurate: purpose, how to build/test, how to release.
 - Record architectural decisions under `docs/adr/` using the [ADR guide](adr/README.md) and [template](adr/template.md).
 - Org-wide baseline decisions for Shift 2 Labs start at [ADR 0001](adr/0001-engineering-baseline-and-governance.md).
 - Agentic PR review and Copilot Code Review policy: [ADR 0003](adr/0003-agentic-pr-review-policy.md).
+- User data deletion, export, and retention: [ADR 0005](adr/0005-data-deletion-export-retention.md).
