@@ -1,0 +1,22 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "demo-app",
+      "version": "1.0.0",
+      "licenses": [{ "license": { "name": "LicenseRef-Proprietary" } }]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "mit-and-gpl",
+      "version": "1.0.0",
+      "purl": "pkg:npm/mit-and-gpl@1.0.0",
+      "licenses": [{ "expression": "(MIT AND GPL-2.0-only)" }]
+    }
+  ]
+}
