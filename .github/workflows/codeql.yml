@@ -1,0 +1,79 @@
+name: CodeQL
+
+on:
+  workflow_call:
+    inputs:
+      languages:
+        description: >-
+          Comma-separated CodeQL language(s) for this job
+          (e.g. javascript-typescript, swift, actions). Prefer one language per
+          job via a caller matrix.
+        type: string
+        required: true
+      build-mode:
+        description: >-
+          CodeQL build mode — none (interpreted langs), autobuild, or manual
+        type: string
+        required: false
+        default: none
+      runs_on:
+        description: >-
+          Runner label. Use macos-latest (or macos-15) for Swift; ubuntu-latest
+          for javascript-typescript / actions.
+        type: string
+        required: false
+        default: ubuntu-latest
+      build_command:
+        description: >-
+          Shell command(s) to build when build-mode is manual (run between init
+          and analyze). Ignored for none/autobuild.
+        type: string
+        required: false
+        default: ""
+      queries:
+        description: Optional comma-separated additional CodeQL queries
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: analyze
+    runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          languages: ${{ inputs.languages }}
+          build-mode: ${{ inputs.build-mode }}
+          queries: ${{ inputs.queries }}
+
+      - name: Manual build
+        if: inputs.build-mode == 'manual'
+        env:
+          BUILD_COMMAND: ${{ inputs.build_command }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BUILD_COMMAND}" ]; then
+            echo "::error::build-mode is manual but build_command was empty"
+            exit 1
+          fi
+          bash -c "${BUILD_COMMAND}"
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          category: "/language:${{ inputs.languages }}"
