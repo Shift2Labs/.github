@@ -38,8 +38,62 @@ permissions:
   pull-requests: read
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          fetch-depth: 0
+
+      # predicate-quantifier: every — with default "some", '**' always matches and
+      # '!docs/**' negations are ignored (dorny/paths-filter v3). every requires a
+      # changed file to match all patterns, so docs-only PRs correctly set code=false.
+      # github.event_name in a called workflow is the caller's event.
+      - name: Paths filter — code (docs-skip)
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
+        id: filter_code
+        with:
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!docs/**'
+              - '!**/*.md'
+              - '!.github/ISSUE_TEMPLATE/**'
+              - '!.github/pull_request_template.md'
+              - '!.cursor/**'
+              - '!LICENSE'
+
+      - name: Set scope
+        id: scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CODE_CHANGED: ${{ steps.filter_code.outputs.code }}
+        run: |
+          case "$EVENT_NAME" in
+            pull_request)
+              if [[ "$CODE_CHANGED" == "true" ]]; then
+                echo "code=true" >>"$GITHUB_OUTPUT"
+              else
+                echo "code=false" >>"$GITHUB_OUTPUT"
+              fi
+              ;;
+            *)
+              # Push to main / tags / workflow_dispatch / schedule: full suite.
+              echo "code=true" >>"$GITHUB_OUTPUT"
+              ;;
+          esac
+
   check:
     name: check
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ inputs.runs_on }}
     permissions:
       contents: read
@@ -79,6 +133,8 @@ jobs:
 
   lint:
     name: lint
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ inputs.runs_on }}
     permissions:
       contents: read
@@ -92,6 +148,7 @@ jobs:
       - name: SwiftLint (strict)
         run: swiftlint lint --strict --reporter github-actions-logging
 
+  # CISO: Gitleaks always runs (docs-only PRs included). No path filter.
   security:
     name: security
     runs-on: ubuntu-latest
@@ -135,12 +192,16 @@ jobs:
             detect --source=/repo "${CONFIG_ARGS[@]}" \
             --redact --verbose --exit-code 1
 
+  # Always call so nested required check `ci / sbom / sbom-swift` reports.
+  # Job-level skip of a reusable-workflow call does not create nested check runs.
   sbom:
     name: sbom
+    needs: changes
     uses: ./.github/workflows/sbom-swift.yml
     with:
       app_name: ${{ inputs.app_name }}
       license_id: ${{ inputs.license_id }}
       package_resolved_path: ${{ inputs.package_resolved_path }}
+      skip: ${{ needs.changes.outputs.code != 'true' }}
     permissions:
       contents: read

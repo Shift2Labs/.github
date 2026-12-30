@@ -28,6 +28,17 @@ Every PR and every push to `main` must run:
 
 Required status checks are enforced via branch protection (see [Branch Governance](#branch-governance)). Prefer the reusable workflows in this repo over copy-pasted job YAML.
 
+### CI path filtering
+
+Docs-only PRs should skip expensive build/test/SBOM work without weakening rulesets:
+
+- Always set `predicate-quantifier: every` on `dorny/paths-filter` filters that use negation patterns (`!docs/**`, `!**/*.md`, …). Default `some` makes `**` always match and ignores negations.
+- Path-filter only on `pull_request`. Push to `main` (and tags / `workflow_dispatch` / schedule) always runs the full suite.
+- Security scans (secrets/Gitleaks, SAST, dependency review/audit) are **never** path-filtered.
+- Skipped required checks must still report. Job-level `if:` → conclusion `skipped` satisfies required checks when `strict_required_status_checks_policy` is false. For nested reusable-workflow jobs required by name (e.g. `ci / sbom / sbom-swift`), do **not** skip the calling job — pass a no-op input so the nested check still reports.
+
+Swift apps use this in `swift-app-ci.yml` (`changes` → `check` / `lint` skip on docs-only; `security` always runs; `sbom` always calls with `skip`).
+
 ---
 
 ## SBOM Contract (CycloneDX 1.5 JSON)

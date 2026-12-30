@@ -32,13 +32,31 @@ on:
         type: boolean
         required: false
         default: false
+      skip:
+        description: When true, report success without generating an SBOM (docs-only path filter)
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  # No-op twin so ruleset context `ci / sbom / sbom-swift` still reports on docs-only PRs
+  # (skipping the reusable-workflow call at the caller would omit that nested check).
+  sbom-noop:
+    name: sbom-swift
+    if: inputs.skip
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Skip SBOM (docs-only / non-code change)
+        run: echo "Skipping SBOM generation — no code changes in this event."
+
   sbom:
     name: sbom-swift
+    if: ${{ !inputs.skip }}
     runs-on: macos-15
     permissions:
       contents: read
