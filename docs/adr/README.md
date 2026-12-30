@@ -37,3 +37,4 @@ Skip an ADR for routine bug fixes, refactors with no durable policy change, or d
 | [0001](0001-engineering-baseline-and-governance.md) | Engineering baseline and governance repository | Accepted |
 | [0002](0002-oss-license-compliance-policy.md) | OSS license compliance policy | Accepted |
 | [0003](0003-agentic-pr-review-policy.md) | Agentic PR review policy | Accepted |
+| [0005](0005-data-deletion-export-retention.md) | User data deletion, export and retention | Accepted |

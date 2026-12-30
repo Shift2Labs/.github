@@ -8,9 +8,8 @@ This repository is the org-level [`.github` repository](https://docs.github.com/
 
 | Path | Purpose |
 |------|---------|
-| [`docs/ENGINEERING-BASELINE.md`](docs/ENGINEERING-BASELINE.md) | Engineering standard for all Shift 2 Labs repos (CI, SBOM, OSS license compliance, security, branches, agentic PR review, releases) |
-| [`docs/adr/`](docs/adr/) | Architecture Decision Records — [guide](docs/adr/README.md), [template](docs/adr/template.md), [ADR 0001](docs/adr/0001-engineering-baseline-and-governance.md), [ADR 0002](docs/adr/0002-oss-license-compliance-policy.md), [ADR 0003](docs/adr/0003-agentic-pr-review-policy.md) |
-| [`scripts/license_gate.py`](scripts/license_gate.py) | CycloneDX 1.5 OSS license gate (used by reusable SBOM workflows) |
+| [`docs/ENGINEERING-BASELINE.md`](docs/ENGINEERING-BASELINE.md) | Engineering standard for all Shift 2 Labs repos (CI, SBOM, security, branches, agentic PR review, data lifecycle, releases, licensing) |
+| [`docs/adr/`](docs/adr/) | Architecture Decision Records — [guide](docs/adr/README.md), [template](docs/adr/template.md), [ADR 0001](docs/adr/0001-engineering-baseline-and-governance.md), [ADR 0003](docs/adr/0003-agentic-pr-review-policy.md), [ADR 0005](docs/adr/0005-data-deletion-export-retention.md) |
 | [`.github/copilot-instructions.md`](.github/copilot-instructions.md) | GitHub Copilot Code Review focus (correctness, security, license hygiene). App repos may mirror or reference this file. |
 | [`SECURITY.md`](SECURITY.md) | Vulnerability disclosure (Private Vulnerability Reporting) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Contributor & PR standards |
