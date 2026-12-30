@@ -32,21 +32,34 @@ on:
         type: boolean
         required: false
         default: false
+      skip:
+        description: When true, report success without generating an SBOM (docs-only path filter)
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  # Always run so nested required checks named `… / sbom-swift` still report.
+  # Job-level skip of a reusable-workflow call does not create those nested jobs.
   sbom:
     name: sbom-swift
-    runs-on: macos-15
+    runs-on: ${{ inputs.skip && 'ubuntu-latest' || 'macos-15' }}
     permissions:
       contents: read
     steps:
+      - name: Skip SBOM (docs-only / non-code change)
+        if: inputs.skip
+        run: echo "Skipping SBOM generation — no code changes in this event."
+
       - name: Checkout
+        if: ${{ !inputs.skip }}
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
       - name: Select Xcode
+        if: ${{ !inputs.skip }}
         run: |
           set -euo pipefail
           echo "Available Xcodes:"
@@ -59,6 +72,7 @@ jobs:
           swift --version
 
       - name: Generate CycloneDX 1.5 SBOM
+        if: ${{ !inputs.skip }}
         env:
           APP_NAME: ${{ inputs.app_name }}
           LICENSE_ID: ${{ inputs.license_id }}
@@ -247,7 +261,7 @@ jobs:
           PY
 
       - name: Enforce OSS license policy
-        if: inputs.enforce_license_policy
+        if: ${{ !inputs.skip && inputs.enforce_license_policy }}
         env:
           SBOM_PATH: sbom-out/${{ github.event.repository.name }}-sbom.cdx.json
           ALLOWED_WEAK_COPYLEFT: ${{ inputs.allowed_weak_copyleft }}
@@ -279,6 +293,7 @@ jobs:
           python3 "${gate}" "${args[@]}"
 
       - name: Upload CI artifact (sbom-cyclonedx)
+        if: ${{ !inputs.skip }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sbom-cyclonedx
