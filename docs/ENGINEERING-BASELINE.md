@@ -286,7 +286,7 @@ SPDX `OR`: any permissive branch → permissive. SPDX `AND`: every branch checke
 
 Applies to every product that stores user data on our servers (today: `anzel`). Systom apps with on-device-only data and no telemetry are exempt until a server-side feature lands. Full policy: [ADR 0005](adr/0005-data-deletion-export-retention.md).
 
-- **In-app account deletion** on every platform where accounts are created; soft delete → 30-day grace → sweep hard-purge; Sign in with Apple tokens revoked on delete.
+- **In-app account deletion** on every platform where accounts are created; soft delete → 30-day grace → sweep hard-purge; Sign in with Apple tokens revoked on delete. **Exception:** profile-only members (no login) are hard-purged immediately on manager-confirmed removal — see [ADR 0005 amendment 2027-01-01](adr/0005-data-deletion-export-retention.md#2027-01-01--immediate-hard-purge-for-profile-only-members).
 - **Self-service JSON export** of the requester’s own personal data; single-use download link ≤ 24h.
 - **Data inventory + CI classification** for every user-related store (purge / de-identify / retain-with-reason); erasure integration test is the CISO verification gate.
 - **Retention ceilings:** logs ~30 days; off-site DB backups 30 days (encrypted, write-only backup credentials; subprocessors + Privacy Policy updated in the enabling PR). Restores replay the deletion audit log before going live.

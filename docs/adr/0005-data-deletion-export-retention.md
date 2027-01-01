@@ -33,6 +33,8 @@ Provide **self-service account deletion in-app** on every platform where an acco
 
 Hard purge covers all DB rows owned by the user, uploaded files in object storage, tokens/credentials, and data held at subprocessors where we can delete it (e.g. Resend). Content in shared groups that other members rely on is **retained but de-identified** (display as “Deleted user”).
 
+**Exception — profile-only members:** see [Amendments (2027-01-01)](#2027-01-01--immediate-hard-purge-for-profile-only-members). Manager-confirmed removal of a profile-only member (no login / no user account / no password) hard-purges immediately; the 30-day grace period does not apply.
+
 **Sole owner rule:** if the user is the only owner of a group that still has other members, deletion is **blocked** until ownership is transferred.
 
 ### 3. Self-service export
@@ -105,3 +107,24 @@ Account deletion/export changes are **[ADR 0003](0003-agentic-pr-review-policy.m
 **Out of scope today**
 
 - Systom apps with no server-side user data remain exempt until a server-side feature lands.
+
+## Amendments
+
+### 2027-01-01 — Immediate hard-purge for profile-only members
+
+- **Decider:** CTO (reviewing [Shift2Labs/anzel#523](https://github.com/Shift2Labs/anzel/pull/523), parent-managed child profiles)
+
+**Exception to §2.** When a group owner or admin removes a **profile-only member** (a parent-managed child profile with no login, no user account, and no password), hard-purge immediately after explicit UI confirmation. No grace period and no undo.
+
+**Rationale.** Profile-only members cannot sign in, so no data subject can cancel a grace-period deletion. The managing parent or admin acts on the child’s behalf and confirms explicitly. Keeping a child’s data for 30 days after the parent requested removal conflicts with data minimization and children’s privacy.
+
+**Conditions (non-negotiable):**
+
+1. In the same transaction as the purge, write a hashed `AccountDeletionAudit` record (`accountIdHash` = hash of person id, `requestedAt` = `purgedAt` = now, `method` = `manager`) and publish it off-site the same way account deletions are, so restore replay re-applies the deletion (§§5–6).
+2. Shared content is de-identified as “Deleted user”, not deleted.
+3. Re-check inside the purge transaction that the person is still profile-only (no user id, no password).
+4. Purge only when it is the person’s last membership; otherwise remove only that membership.
+5. Removal and purge are atomic, or a failed purge can be retried.
+6. The CI Account erasure test covers the profile-removal path.
+
+**Scope.** Profile-only members only. Self-service account deletion by users who can sign in keeps the 30-day grace period.
